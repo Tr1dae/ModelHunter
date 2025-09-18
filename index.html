@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ComfyUI Safetensors Inspector</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 10px;
+            padding: 30px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+        }
+        
+        .upload-section {
+            border: 2px dashed #ccc;
+            border-radius: 10px;
+            padding: 40px;
+            text-align: center;
+            margin-bottom: 30px;
+            background-color: #fafafa;
+        }
+        
+        .upload-section:hover {
+            border-color: #007bff;
+            background-color: #f0f8ff;
+        }
+        
+        .file-input {
+            display: none;
+        }
+        
+        .upload-btn {
+            background: #007bff;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px;
+        }
+        
+        .upload-btn:hover {
+            background: #0056b3;
+        }
+        
+        .controls {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        
+        .toggle-container {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .toggle {
+            width: 20px;
+            height: 20px;
+        }
+        
+        .results-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+            background: white;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        
+        .results-table th {
+            background: #007bff;
+            color: white;
+            padding: 15px;
+            text-align: left;
+            font-weight: 600;
+        }
+        
+        .results-table td {
+            padding: 12px 15px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .results-table tr:hover {
+            background-color: #f8f9fa;
+        }
+        
+        .model-type {
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+        
+        .type-checkpoint { background: #e3f2fd; color: #1976d2; }
+        .type-lora { background: #f3e5f5; color: #7b1fa2; }
+        .type-vae { background: #e8f5e8; color: #388e3c; }
+        .type-controlnet { background: #fff3e0; color: #f57c00; }
+        .type-upscaler { background: #fce4ec; color: #c2185b; }
+        .type-embedding { background: #f1f8e9; color: #689f38; }
+        .type-unknown { background: #f5f5f5; color: #666; }
+        
+        .search-link {
+            color: #007bff;
+            text-decoration: none;
+            word-break: break-all;
+        }
+        
+        .search-link:hover {
+            text-decoration: underline;
+        }
+        
+        .status {
+            margin-top: 20px;
+            padding: 10px;
+            border-radius: 5px;
+            text-align: center;
+        }
+        
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        
+        .hidden {
+            display: none;
+        }
+        
+        .clear-btn {
+            background: #dc3545;
+            color: white;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        
+        .clear-btn:hover {
+            background: #c82333;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 ComfyUI Safetensors Inspector</h1>
+        
+        <div class="upload-section">
+            <h3>📁 Upload ComfyUI JSON File</h3>
+            <p>Drag and drop your ComfyUI workflow JSON file here, or click to browse</p>
+            <input type="file" id="fileInput" class="file-input" accept=".json">
+            <button class="upload-btn" onclick="document.getElementById('fileInput').click()">
+                Choose JSON File
+            </button>
+        </div>
+        
+        <div class="controls hidden" id="controls">
+            <button class="clear-btn" onclick="clearResults()">Clear Results</button>
+            <div class="toggle-container">
+                <input type="checkbox" id="siteFilter" class="toggle">
+                <label for="siteFilter">Limit Google to Hugging Face</label>
+            </div>
+        </div>
+        
+        <div id="status" class="status hidden"></div>
+        
+        <table class="results-table hidden" id="resultsTable">
+            <thead>
+                <tr>
+                    <th>Safetensors File</th>
+                    <th>Model Type</th>
+                    <th>Google Search Link</th>
+                </tr>
+            </thead>
+            <tbody id="resultsBody">
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        let currentResults = [];
+        
+        // File input handling
+        document.getElementById('fileInput').addEventListener('change', handleFile);
+        
+        // Drag and drop handling
+        const uploadSection = document.querySelector('.upload-section');
+        uploadSection.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadSection.style.borderColor = '#007bff';
+            uploadSection.style.backgroundColor = '#f0f8ff';
+        });
+        
+        uploadSection.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            uploadSection.style.borderColor = '#ccc';
+            uploadSection.style.backgroundColor = '#fafafa';
+        });
+        
+        uploadSection.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadSection.style.borderColor = '#ccc';
+            uploadSection.style.backgroundColor = '#fafafa';
+            
+            const files = e.dataTransfer.files;
+            if (files.length > 0 && files[0].type === 'application/json') {
+                handleFile({ target: { files: [files[0]] } });
+            }
+        });
+        
+        // Toggle change handling
+        document.getElementById('siteFilter').addEventListener('change', updateAllLinks);
+        
+        function handleFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            if (file.type !== 'application/json') {
+                showStatus('Please select a JSON file.', 'error');
+                return;
+            }
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const jsonData = JSON.parse(e.target.result);
+                    const safetensorsFiles = findSafetensors(jsonData);
+                    
+                    if (safetensorsFiles.length === 0) {
+                        showStatus('No safetensors files found in this JSON.', 'error');
+                        return;
+                    }
+                    
+                    currentResults = safetensorsFiles;
+                    displayResults(safetensorsFiles);
+                    showStatus(`Found ${safetensorsFiles.length} safetensors file(s)`, 'success');
+                    
+                } catch (error) {
+                    showStatus('Error parsing JSON file: ' + error.message, 'error');
+                }
+            };
+            
+            reader.readAsText(file);
+        }
+        
+        function findSafetensors(data, path = 'root') {
+            const safetensorsFiles = [];
+            
+            if (typeof data === 'object' && data !== null) {
+                if (Array.isArray(data)) {
+                    data.forEach((item, index) => {
+                        const currentPath = `${path}[${index}]`;
+                        if (typeof item === 'string' && item.includes('.safetensors')) {
+                            safetensorsFiles.push({
+                                filename: item.split('/').pop() || item,
+                                type: determineFileType('', item, currentPath),
+                                originalPath: item
+                            });
+                        } else if (typeof item === 'object') {
+                            safetensorsFiles.push(...findSafetensors(item, currentPath));
+                        }
+                    });
+                } else {
+                    Object.keys(data).forEach(key => {
+                        const currentPath = path === 'root' ? key : `${path}.${key}`;
+                        const value = data[key];
+                        
+                        if (typeof value === 'string' && value.includes('.safetensors')) {
+                            safetensorsFiles.push({
+                                filename: value.split('/').pop() || value,
+                                type: determineFileType(key, value, currentPath),
+                                originalPath: value
+                            });
+                        } else if (typeof value === 'object') {
+                            safetensorsFiles.push(...findSafetensors(value, currentPath));
+                        }
+                    });
+                }
+            }
+            
+            return safetensorsFiles;
+        }
+        
+        function determineFileType(key, value, path) {
+            const keyLower = key.toLowerCase();
+            const valueLower = value.toLowerCase();
+            const pathLower = path.toLowerCase();
+            const filenameLower = value.split('/').pop().toLowerCase();
+            
+            // Check filename patterns first
+            if (filenameLower.includes('checkpoint') || filenameLower.includes('sd_') || filenameLower.includes('stable')) {
+                return 'Checkpoint';
+            } else if (filenameLower.includes('lora')) {
+                return 'LoRA';
+            } else if (filenameLower.includes('vae')) {
+                return 'VAE';
+            } else if (filenameLower.includes('controlnet') || filenameLower.includes('control')) {
+                return 'ControlNet';
+            } else if (filenameLower.includes('upscale') || filenameLower.includes('upscaler')) {
+                return 'Upscaler';
+            } else if (filenameLower.includes('embedding') || filenameLower.includes('embed')) {
+                return 'Embedding';
+            }
+            
+            // Check key patterns
+            if (keyLower.includes('checkpoint') || keyLower.includes('ckpt')) {
+                return 'Checkpoint';
+            } else if (keyLower.includes('lora')) {
+                return 'LoRA';
+            } else if (keyLower.includes('vae')) {
+                return 'VAE';
+            } else if (keyLower.includes('controlnet') || keyLower.includes('control')) {
+                return 'ControlNet';
+            } else if (keyLower.includes('upscale')) {
+                return 'Upscaler';
+            } else if (keyLower.includes('embedding')) {
+                return 'Embedding';
+            }
+            
+            // Check path context
+            if (pathLower.includes('checkpoint') || pathLower.includes('ckpt')) {
+                return 'Checkpoint';
+            } else if (pathLower.includes('lora')) {
+                return 'LoRA';
+            } else if (pathLower.includes('vae')) {
+                return 'VAE';
+            } else if (pathLower.includes('controlnet') || pathLower.includes('control')) {
+                return 'ControlNet';
+            } else if (pathLower.includes('upscale')) {
+                return 'Upscaler';
+            } else if (pathLower.includes('embedding')) {
+                return 'Embedding';
+            }
+            
+            return 'Unknown';
+        }
+        
+        function createGoogleSearchLink(filename) {
+            const searchTerm = filename.replace('.safetensors', '');
+            const siteFilter = document.getElementById('siteFilter').checked;
+            
+            if (siteFilter) {
+                return `https://www.google.com/search?q=site:huggingface.co+${encodeURIComponent(searchTerm)}`;
+            } else {
+                return `https://www.google.com/search?q=${encodeURIComponent(searchTerm)}`;
+            }
+        }
+        
+        function displayResults(results) {
+            const tbody = document.getElementById('resultsBody');
+            tbody.innerHTML = '';
+            
+            results.forEach(result => {
+                const row = document.createElement('tr');
+                const searchLink = createGoogleSearchLink(result.filename);
+                
+                row.innerHTML = `
+                    <td>${result.filename}</td>
+                    <td><span class="model-type type-${result.type.toLowerCase().replace(' ', '-')}">${result.type}</span></td>
+                    <td><a href="${searchLink}" target="_blank" class="search-link">${searchLink}</a></td>
+                `;
+                
+                tbody.appendChild(row);
+            });
+            
+            document.getElementById('resultsTable').classList.remove('hidden');
+            document.getElementById('controls').classList.remove('hidden');
+        }
+        
+        function updateAllLinks() {
+            if (currentResults.length === 0) return;
+            
+            const tbody = document.getElementById('resultsBody');
+            const rows = tbody.querySelectorAll('tr');
+            
+            rows.forEach((row, index) => {
+                const result = currentResults[index];
+                const searchLink = createGoogleSearchLink(result.filename);
+                const linkCell = row.querySelector('.search-link');
+                linkCell.href = searchLink;
+                linkCell.textContent = searchLink;
+            });
+        }
+        
+        function clearResults() {
+            currentResults = [];
+            document.getElementById('resultsTable').classList.add('hidden');
+            document.getElementById('controls').classList.add('hidden');
+            document.getElementById('status').classList.add('hidden');
+            document.getElementById('fileInput').value = '';
+        }
+        
+        function showStatus(message, type) {
+            const status = document.getElementById('status');
+            status.textContent = message;
+            status.className = `status ${type}`;
+            status.classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
