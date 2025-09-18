@@ -365,7 +365,9 @@
         }
         
         function createGoogleSearchLink(filename) {
-            const searchTerm = filename.replace('.safetensors', '');
+            // Extract just the filename after the last slash
+            const actualFilename = filename.split('/').pop() || filename;
+            const searchTerm = actualFilename.replace('.safetensors', '');
             const siteFilter = document.getElementById('siteFilter').checked;
             
             if (siteFilter) {
